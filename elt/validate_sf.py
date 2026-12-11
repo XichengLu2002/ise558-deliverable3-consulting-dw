@@ -96,12 +96,19 @@ WHERE SNAPSHOT_MONTH_KEY = 202512 ORDER BY 1
 """
 
 
-def dw(sql):
-    cur = con.cursor()
-    cur.execute(sql)
-    rows = [tuple(r) for r in cur.fetchall()]
-    cur.close()
-    return rows
+def dw(sql, _retry=True):
+    global con
+    try:
+        cur = con.cursor()
+        cur.execute(sql)
+        rows = [tuple(r) for r in cur.fetchall()]
+        cur.close()
+        return rows
+    except Exception as e:
+        if _retry and ("Connection is closed" in str(e) or "25xxx" in str(e)[:6] or "connection" in str(e).lower()):
+            con = loader_sf.connect()   # reconnect once and retry
+            return dw(sql, _retry=False)
+        raise
 
 
 def src_rows(sql, params=None):

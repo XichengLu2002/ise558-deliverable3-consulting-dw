@@ -84,17 +84,20 @@ def capture_fact_counts(con, mon: str, counts: list) -> None:
 
 def main() -> None:
     EVID.mkdir(exist_ok=True)
-    con = loader_sf.connect()
     if "--fresh" in sys.argv:
+        con = loader_sf.connect()
         print("Dropping CONSULTING_DW for a clean initial load ...")
         cur = con.cursor()
         cur.execute(f"DROP DATABASE IF EXISTS {loader_sf.DATABASE}")
         con.commit()
         cur.close()
+        con.close()
 
     counts: list = []
     for i, mon in enumerate(MONTHS, 1):
         print(f"[{i}/12] ===== {mon} ({loader_sf.month_code(mon)}) =====")
+        # fresh short-lived connection per month: no long idle sessions
+        con = loader_sf.connect()
         c = loader_sf.load_month(con, str(DATA / f"consulting_{mon}.db"), mon)
         print(f"    raw loaded: {sum(c.values())} rows across {len(c)} tables")
         dbt_build(mon)
@@ -118,12 +121,12 @@ def main() -> None:
                  "dim_consultant_versions_after": after_v,
                  "unchanged": before == after and before_v == after_v}, indent=2),
                 encoding="utf-8")
+        con.close()
 
     with open(EVID / "fact_row_counts.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=["month_processed", "fact", "rows"])
         w.writeheader()
         w.writerows(counts)
-    con.close()
     print("\nSnowflake pipeline complete. Evidence in", EVID)
 
 
