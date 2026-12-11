@@ -1,0 +1,24 @@
+name: consulting_elt
+version: '1.0.0'
+config-version: 2
+profile: consulting_elt
+
+model-paths: ["models"]
+snapshot-paths: ["snapshots"]
+macro-paths: ["macros"]
+
+vars:
+  processing_month: '2025-01'
+
+models:
+  consulting_elt:
+    staging:
+      +schema: staging
+      +materialized: view
+    marts:
+      +schema: marts
+      +materialized: table
+
+snapshots:
+  consulting_elt:
+    +schema: snapshots

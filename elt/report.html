@@ -1,0 +1,441 @@
+<!doctype html><html><head><meta charset="utf-8">
+<title>ISE-558 Deliverable 3 — Consulting Firm Data Warehouse</title>
+<style>
+@page { size: A4; margin: 16mm 14mm; }
+* { box-sizing: border-box; }
+body { font-family: 'Segoe UI', 'Microsoft YaHei', Arial, sans-serif; font-size: 9.5pt;
+       color: #1a2332; margin: 0; line-height: 1.45; }
+h1 { font-size: 20pt; margin: 0 0 4pt; color: #0f2b46; }
+h2 { font-size: 14pt; color: #0f2b46; border-bottom: 2px solid #0f2b46;
+     padding-bottom: 3pt; margin: 18pt 0 8pt; page-break-after: avoid; }
+h3 { font-size: 11.5pt; color: #14395e; margin: 12pt 0 4pt; page-break-after: avoid; }
+h4 { font-size: 10pt; color: #14395e; margin: 10pt 0 3pt; page-break-after: avoid; }
+p { margin: 4pt 0; text-align: justify; }
+ul, ol { margin: 4pt 0 4pt 16pt; padding: 0; }
+li { margin: 2pt 0; }
+table.tbl { border-collapse: collapse; width: 100%; margin: 6pt 0; font-size: 8.4pt; page-break-inside: avoid; }
+table.tbl th { background: #0f2b46; color: #fff; text-align: left; padding: 4pt 6pt; font-weight: 600; }
+table.tbl td { border: 0.6pt solid #b9c4d0; padding: 3pt 6pt; vertical-align: top; }
+table.tbl tbody tr:nth-child(even) { background: #f2f6fa; }
+pre.code { background: #f4f6f8; border: 0.6pt solid #cfd8e0; border-left: 3pt solid #0f2b46;
+           padding: 7pt 9pt; font-family: Consolas, 'Courier New', monospace; font-size: 7.6pt;
+           line-height: 1.35; white-space: pre-wrap; page-break-inside: avoid; margin: 5pt 0; }
+.cover { text-align: center; padding-top: 70pt; page-break-after: always; }
+.cover .sub { font-size: 12pt; color: #3d5a80; margin-top: 6pt; }
+.cover .team { margin-top: 60pt; font-size: 11pt; }
+.meta { background: #eef3f8; border: 0.6pt solid #b9c4d0; padding: 6pt 10pt; margin: 8pt 0; font-size: 8.8pt; }
+.pass { color: #0a7a2f; font-weight: 700; }
+.note { font-size: 8.6pt; color: #4a5a6a; font-style: italic; }
+.pb { page-break-before: always; }
+.kv { font-size: 9pt; }
+</style></head><body><div class="cover">
+<h1>Consulting Firm Data Warehouse</h1>
+<div class="sub">Deliverable 3 — dbt ELT Pipeline, Incremental Processing and Slowly Changing Dimensions</div>
+<div class="sub">ISE-558 · Data Engineering · Fall 2026</div>
+<div class="team"><b>Team</b><br>Xicheng Lu (8864367508) · Dingxin Tao (7950163235)<br>Qinyi Wang (8530641818) · Hanfei Hu (7667449351)</div>
+<div class="team" style="margin-top:40pt">Execution environment: Snowflake (CONSULTING_DW)<br>
+Colab notebook: <i>[Colab link — see submission]</i></div>
+</div><h2>Contents</h2>
+<ol>
+<li>Data Warehouse Design — All Three DataMarts
+  <ol><li>Design updates relative to Deliverable 2</li><li>Conformed dimensions &amp; SCD policy</li>
+  <li>Delivery DataMart — schema &amp; source-to-target mapping</li>
+  <li>HR DataMart — schema &amp; source-to-target mapping</li>
+  <li>Finance DataMart — schema &amp; source-to-target mapping</li></ol></li>
+<li>ELT Pipeline Implementation and Validation
+  <ol><li>Architecture &amp; dbt project structure</li><li>Monthly pipeline execution (initial load + incremental)</li>
+  <li>Repeatability demonstration</li><li>Business report validation — one per DataMart</li></ol></li>
+<li>Slowly Changing Dimension Demonstration (extra credit)
+  <ol><li>dim_consultant design &amp; dbt code</li><li>SCD Type 2 — business unit change (before / after)</li>
+  <li>SCD Type 1 — email change (before / after)</li><li>Validation queries</li>
+  <li>Historical labor reporting with the Type 2 dimension</li></ol></li>
+<li>Reproduction &amp; team contributions</li>
+</ol><div class="pb"></div><h2>1 · Data Warehouse Design — All Three DataMarts</h2><h3>1.1 Design updates relative to Deliverable 2</h3>
+<p>The Deliverable 3 operational source database is a version of the consulting firm's system whose
+contents differ from the sources assumed in Deliverable 2. Per the assignment, the DataMart designs
+were updated for compatibility. The changes, all confined to <b>sourcing and grain</b> — the business
+questions, KPIs and star-schema shapes are unchanged:</p>
+<table class="tbl">
+<thead><tr><th style="width:26%">Deliverable 2 element</th><th style="width:30%">Source reality</th><th>Update in Deliverable 3</th></tr></thead>
+<tbody>
+<tr><td>Fact_Task_Delivery_Monthly (task × month)</td><td><code>deliverable</code> table = task/deliverable, monthly progress fields</td><td>Kept at the same grain; <code>deliverable_id</code> is the task business key (task = deliverable)</td></tr>
+<tr><td>Fact_Project_Expense_Forecast (forecast snapshots)</td><td>Source contains <b>actual expenses only</b> — no forecast submissions exist</td><td>Replaced by <code>fact_expense</code> at transaction grain (one row per expense)</td></tr>
+<tr><td>Fact_Consultant_Work_Hours ("one time entry")</td><td>Hours are recorded <b>per consultant × deliverable × month</b>, not per entry/day</td><td>Grain set to consultant × deliverable × work month (<code>fact_consultant_hours_monthly</code>)</td></tr>
+<tr><td>Fact_Daily_Workforce (consultant × calendar day)</td><td>No daily attendance / hire-termination events in source</td><td>Monthly workforce snapshot: consultant × reporting month (<code>fact_workforce_monthly</code>), capacity = 8h × working days</td></tr>
+<tr><td>Fact_Project_Financial_Snapshot (incl. forecasts, EAC)</td><td>No forecast or scenario data; <code>billing_rate</code>, <code>consultant_title_history.salary</code>, <code>fixed_price_amount</code> available</td><td>Kept at project × snapshot month; revenue/cost derived by business rules (§1.5)</td></tr>
+<tr><td>Fact_Unit_Monthly_P&amp;L (revenue credits, scenarios)</td><td>No revenue-credit ledger or scenario data</td><td><code>fact_unit_monthly</code>: unit × month cumulative revenue / labor cost / expense / margin</td></tr>
+<tr><td>Dim_Client, Dim_Expense_Category, Dim_Scenario</td><td>No client master (only <code>client_id</code> on project), no expense categories, no scenarios</td><td>Dropped; <code>client_id</code> retained as a degenerate attribute on dim_project</td></tr>
+<tr><td>Dim_Consultant SCD2 on level / employment status</td><td>Assignment mandates SCD2 on <b>business_unit_id</b>, SCD1 on <b>email</b>; titles never change in the 2025 data</td><td>dim_consultant: SCD Type 2 on business_unit_id, SCD Type 1 on email (names, contact); title/salary as Type 1 attributes</td></tr>
+<tr><td>Dim_Task</td><td>Source entity is <code>deliverable</code></td><td>Renamed dim_deliverable, SCD Type 2 on deliverable status</td></tr>
+</tbody></table><h3>1.2 Conformed dimensions &amp; SCD policy</h3>
+<table class="tbl">
+<thead><tr><th>Dimension (MARTS)</th><th>Type</th><th>SCD policy</th><th>Used by facts</th></tr></thead>
+<tbody>
+<tr><td>dim_consultant</td><td>SCD 2 / SCD 1</td><td><b>Type 2 on business_unit_id</b> (new surrogate key + effective window); <b>Type 1 on email</b> (overwrite, no version)</td><td>F3, F4, F5, F6</td></tr>
+<tr><td>dim_project</td><td>SCD 2</td><td>Type 2 on project_status; Type 1 broadcast of immutable planned attributes</td><td>F1, F2, F3, F5</td></tr>
+<tr><td>dim_deliverable</td><td>SCD 2</td><td>Type 2 on deliverable_status; planned dates/hours Type 1</td><td>F1, F2, F3</td></tr>
+<tr><td>dim_business_unit / dim_title</td><td>SCD 1</td><td>Reference dimensions (5 units, 6 titles)</td><td>all</td></tr>
+<tr><td>dim_date / dim_month</td><td>static</td><td>Calendar 2025-01-01 … 2026-12-31; facts key by month</td><td>all</td></tr>
+</tbody></table>
+<p class="note">Surrogate keys are assigned to facts with temporal joins (work/snapshot date within
+[effective_from, effective_to)), so every fact row points at the dimension version that was in effect
+when the event occurred — this is what makes the historical business-unit attribution in §3.5 correct.</p><h3>1.3 Delivery DataMart — schemas &amp; source-to-target mapping</h3>
+<h4>F1 · fact_deliverable_progress_monthly — grain: one deliverable × reporting month (periodic snapshot)</h4>
+<table class="tbl">
+<thead><tr><th style="width:24%">Target attribute</th><th style="width:26%">Source</th><th>Transformation</th></tr></thead>
+<tbody>
+<tr><td>deliverable_id, reporting_month_key</td><td>deliverable.deliverable_id; extract_month of the processed slice</td><td>Business key + month key; one row per deliverable per processed month</td></tr>
+<tr><td>deliverable_sk / project_sk</td><td>dim_deliverable / dim_project</td><td>Temporal join at reporting month-end</td></tr>
+<tr><td>status_as_of_month_end</td><td>deliverable.status (current slice)</td><td>Direct (Not Started / In Progress / Internal QA / Rework / Accepted …)</td></tr>
+<tr><td>planned_hours, pct_complete</td><td>deliverable.planned_hours, deliverable.pct_complete</td><td>Direct from the month's cumulative slice</td></tr>
+<tr><td>actual_start_date, actual_end_date</td><td>deliverable.actual_start_date, actual_end_date</td><td>Direct; ISO timestamp truncated to date</td></tr>
+<tr><td>cumulative_actual_hours</td><td>consultant_deliverable_hours.actual_hours</td><td>SUM over the slice where year_month ≤ reporting month</td></tr>
+<tr><td>actual_hours_in_month</td><td>consultant_deliverable_hours.actual_hours</td><td>SUM where year_month = reporting month</td></tr>
+<tr><td>estimated_hours_remaining</td><td>derived</td><td>planned_hours × (1 − pct_complete)</td></tr>
+<tr><td>is_overdue</td><td>deliverable.due_date, pct_complete</td><td>1 if due_date &lt; month-end AND pct_complete &lt; 1</td></tr>
+</tbody></table>
+<h4>F2 · fact_expense — grain: one expense transaction <span class="note">(replaces the D2 expense-forecast fact — source has actuals only)</span></h4>
+<table class="tbl">
+<thead><tr><th style="width:24%">Target attribute</th><th style="width:26%">Source</th><th>Transformation</th></tr></thead>
+<tbody>
+<tr><td>expense_id</td><td>expense.id</td><td>Natural key; append-only incremental load</td></tr>
+<tr><td>expense_date_key / expense_month_key</td><td>expense.date</td><td>Cast to date; date/month keys</td></tr>
+<tr><td>project_sk / deliverable_sk</td><td>dim_project / dim_deliverable</td><td>Temporal join at expense date</td></tr>
+<tr><td>amount</td><td>expense.amount</td><td>Direct</td></tr>
+</tbody></table><h3>1.4 HR DataMart — schemas &amp; source-to-target mapping</h3>
+<h4>F3 · fact_consultant_hours_monthly — grain: one consultant × deliverable × work month</h4>
+<table class="tbl">
+<thead><tr><th style="width:24%">Target attribute</th><th style="width:26%">Source</th><th>Transformation</th></tr></thead>
+<tbody>
+<tr><td>consultant_id, deliverable_id, work_month_start</td><td>consultant_deliverable_hours</td><td>Natural key (consultant, deliverable, year_month); append-only incremental</td></tr>
+<tr><td>consultant_sk</td><td>dim_consultant</td><td><b>Temporal join on work month</b> → consultant's business unit at the time the work was performed</td></tr>
+<tr><td>deliverable_sk / project_sk</td><td>dim_deliverable / dim_project</td><td>Temporal join at work month</td></tr>
+<tr><td>actual_hours</td><td>consultant_deliverable_hours.actual_hours</td><td>Direct</td></tr>
+<tr><td>labor_cost</td><td>derived</td><td>actual_hours × dim_consultant.annual_salary / 2080</td></tr>
+<tr><td>tm_revenue</td><td>derived</td><td>actual_hours × billing_rate(project, title) for TIME_AND_MATERIALS projects, else 0</td></tr>
+</tbody></table>
+<h4>F4 · fact_workforce_monthly — grain: one employed consultant × reporting month <span class="note">(monthly form of the D2 daily workforce fact)</span></h4>
+<table class="tbl">
+<thead><tr><th style="width:24%">Target attribute</th><th style="width:26%">Source</th><th>Transformation</th></tr></thead>
+<tbody>
+<tr><td>consultant_id, reporting_month_key</td><td>consultant (monthly slice)</td><td>Distinct active consultants per slice</td></tr>
+<tr><td>consultant_sk, business_unit_id_as_of_month_end, current_title_id, annual_salary</td><td>dim_consultant</td><td>Temporal join at month-end (captures transfers)</td></tr>
+<tr><td>headcount_flag</td><td>derived</td><td>1 per consultant-month (50 throughout 2025)</td></tr>
+<tr><td>available_hours</td><td>derived</td><td>8 × working days in month (Mon–Fri; no holiday calendar in source)</td></tr>
+<tr><td>worked_hours_in_month, utilization</td><td>consultant_deliverable_hours</td><td>Σ actual_hours for the month; utilization = worked / available</td></tr>
+</tbody></table><h3>1.5 Finance DataMart — schemas &amp; source-to-target mapping</h3>
+<h4>Business rules (documented derivations — the source stores no revenue)</h4>
+<table class="tbl">
+<thead><tr><th style="width:28%">Measure</th><th>Rule</th></tr></thead>
+<tbody>
+<tr><td>TIME_AND_MATERIALS revenue</td><td>Σ actual_hours × billing_rate(project_id, title of consultant at work month)</td></tr>
+<tr><td>FIXED_PRICE revenue</td><td>fixed_price_amount × Σ(planned_hours × pct_complete) / Σ(planned_hours) — percent-complete method</td></tr>
+<tr><td>Labor cost</td><td>Σ actual_hours × annual_salary / 2080 h</td></tr>
+<tr><td>Attribution</td><td>Revenue &amp; project expense → project-owning unit; labor cost → consultant's home unit <b>at the work month</b> (temporal join)</td></tr>
+</tbody></table>
+<h4>F5 · fact_project_financials_monthly — grain: one project × snapshot month</h4>
+<table class="tbl">
+<thead><tr><th style="width:24%">Target attribute</th><th style="width:26%">Source</th><th>Transformation</th></tr></thead>
+<tbody>
+<tr><td>project_id, snapshot_month_key</td><td>project (monthly slice)</td><td>One row per project per processed month</td></tr>
+<tr><td>project_sk</td><td>dim_project</td><td>Temporal join at snapshot month-end</td></tr>
+<tr><td>contract_type, fixed_price_amount, estimated_budget, planned_hours</td><td>project</td><td>Direct</td></tr>
+<tr><td>completion_pct</td><td>deliverable (slice)</td><td>planned-hours-weighted pct_complete</td></tr>
+<tr><td>labor_hours_to_date / labor_cost_to_date / tm_revenue_to_date</td><td>consultant_deliverable_hours + billing_rate + consultant_title_history</td><td>Σ over work months ≤ snapshot, costed per §1.5 rules</td></tr>
+<tr><td>fp_revenue_to_date</td><td>project.fixed_price_amount × completion_pct</td><td>FIXED_PRICE projects only</td></tr>
+<tr><td>expense_to_date</td><td>expense</td><td>Σ amount where expense_date ≤ month-end</td></tr>
+<tr><td>revenue_to_date, gross_margin_to_date</td><td>derived</td><td>tm + fp revenue; revenue − labor cost − expense</td></tr>
+</tbody></table>
+<h4>F6 · fact_unit_monthly — grain: one business unit × snapshot month (cumulative YTD)</h4>
+<table class="tbl">
+<thead><tr><th style="width:24%">Target attribute</th><th style="width:26%">Source</th><th>Transformation</th></tr></thead>
+<tbody>
+<tr><td>business_unit_id, snapshot_month_key</td><td>dim_business_unit × dim_month</td><td>All 5 units × each processed month</td></tr>
+<tr><td>tm_revenue_to_date, fp_revenue_to_date, expense_to_date</td><td>same derivations as F5</td><td>Aggregated by <b>project-owning unit</b></td></tr>
+<tr><td>labor_hours_to_date, labor_cost_to_date</td><td>same derivations as F5</td><td>Aggregated by <b>consultant home unit at the work month</b> (temporal join, see §3.5)</td></tr>
+<tr><td>gross_margin_to_date</td><td>derived</td><td>revenue − labor cost − expense</td></tr>
+</tbody></table><div class="pb"></div><h2>2 · ELT Pipeline Implementation and Validation</h2><h3>2.1 Architecture &amp; dbt project structure</h3>
+<p>The pipeline follows the recommended four-layer architecture. Each monthly snapshot is a
+<b>full cumulative extract</b> of the operational database; the loader writes each month's complete
+slice into <code>RAW</code> tagged with <code>extract_month</code> and <code>extract_date</code>
+(re-loading a month first deletes that month's partition — loads are idempotent). dbt then runs
+snapshots (change detection) and models (staging views → dimensions → incremental facts) in DAG
+order via <code>dbt build --vars '{processing_month: "YYYY-MM"}'</code>.</p>
+<table class="tbl">
+<thead><tr><th style="width:12%">Layer</th><th style="width:34%">Contents</th><th>Created by</th></tr></thead>
+<tbody>
+<tr><td>RAW</td><td>12 source tables × 12 monthly slices, tagged extract_month / extract_date</td><td>Python (SQLite → Snowflake connector / DuckDB attach)</td></tr>
+<tr><td>STAGING</td><td>12 views: typing, date casting, trimming, naming</td><td>dbt models (view)</td></tr>
+<tr><td>SNAPSHOTS</td><td>snap_consultant (check: business_unit_id), snap_project / snap_deliverable (check: status)</td><td>dbt snapshots (check strategy, updated_at = first of month)</td></tr>
+<tr><td>MARTS</td><td>7 dimensions + 6 incremental fact tables</td><td>dbt models (table / incremental delete+insert)</td></tr>
+</tbody></table><h4>dbt_project.yml</h4><pre class="code"><code>name: consulting_elt
+version: '1.0.0'
+config-version: 2
+profile: consulting_elt
+
+model-paths: ["models"]
+snapshot-paths: ["snapshots"]
+macro-paths: ["macros"]
+
+vars:
+  processing_month: '2025-01'
+
+models:
+  consulting_elt:
+    staging:
+      +schema: staging
+      +materialized: view
+    marts:
+      +schema: marts
+      +materialized: table
+
+snapshots:
+  consulting_elt:
+    +schema: snapshots</code></pre><h3>2.2 Monthly pipeline execution — initial load &amp; incremental processing</h3>
+<p>January is the <b>initial load</b>: RAW is loaded with the JAN slice and every fact table is
+created containing the January partition. February–December are <b>incremental</b>: each run loads
+only the new cumulative slice, dbt snapshots detect changed dimension attributes, and each fact
+model writes only the processing month's partition (periodic snapshots via <code>delete+insert</code>
+on the month-scoped key; append-only facts via not-exists filters on natural keys). The table below
+shows fact growth across the twelve runs — evidence that each month added exactly that month's data:</p><table class="tbl">
+<thead><tr><th>Processing month</th><th>deliverable_progress</th><th>expense</th><th>consultant_hours</th><th>workforce</th><th>project_financials</th><th>unit</th></tr></thead>
+<tbody>
+<tr><td>2025-05</td><td>205</td><td>27</td><td>189</td><td>250</td><td>41</td><td>25</td></tr>
+<tr><td>2025-06</td><td>275</td><td>38</td><td>267</td><td>300</td><td>55</td><td>30</td></tr>
+<tr><td>2025-09</td><td>580</td><td>89</td><td>509</td><td>450</td><td>116</td><td>45</td></tr>
+<tr><td>2025-10</td><td>700</td><td>103</td><td>576</td><td>500</td><td>141</td><td>50</td></tr>
+<tr><td>2025-12</td><td>1040</td><td>151</td><td>768</td><td>600</td><td>209</td><td>60</td></tr>
+</tbody></table><h3>2.3 Repeatability demonstration</h3>
+<p>February was loaded and built <b>twice in a row</b> (before March was processed). Fact row counts
+and the dimension version count were captured before and after the re-run:</p>
+<div class="meta kv">
+Re-run result: fact rows identical = <b>True</b> ·
+dim_consultant versions 50 → 50 (no spurious versions)
+</div>
+<ul>
+<li>RAW: <code>DELETE WHERE extract_month = '2025-02'</code> then re-insert → no duplicate partition</li>
+<li>Snapshots: source state unchanged → no new versions</li>
+<li>Periodic facts: delete+insert on the month key → same rows rewritten</li>
+<li>Append-only facts: not-exists filter → zero new rows</li>
+</ul><h3>2.4 Business report validation — one report per DataMart</h3>
+<p>Each report is computed <b>independently</b> against the operational SQLite source and against the
+populated warehouse, then compared row-by-row (amounts rounded to 2 decimals):</p>
+<table class="tbl">
+<thead><tr><th>Business report</th><th>Source rows</th><th>Warehouse rows</th><th>Mismatches</th><th>Result</th></tr></thead>
+<tbody><tr><td>Delivery — monthly labor hours by project</td><td>135</td><td>135</td><td>0</td><td class="pass">PASS</td></tr><tr><td>HR — monthly hours by unit at time of work (SCD2)</td><td>55</td><td>55</td><td>0</td><td class="pass">PASS</td></tr><tr><td>Finance — 2025 revenue by project</td><td>38</td><td>38</td><td>0</td><td class="pass">PASS</td></tr></tbody></table><h4>Report SQL — Delivery: monthly actual labor hours by project</h4><pre class="code"><code>-- source (SQLite, December snapshot)              -- warehouse (MARTS)
+SELECT d.project_id,                               SELECT PROJECT_ID,
+       h.year_month,                                     TO_CHAR(WORK_MONTH_START,'YYYY-MM'),
+       ROUND(SUM(h.actual_hours),2)                      ROUND(SUM(ACTUAL_HOURS),2)
+FROM consultant_deliverable_hours h                FROM MARTS.FACT_CONSULTANT_HOURS_MONTHLY
+JOIN deliverable d                                 GROUP BY 1,2
+  ON d.deliverable_id = h.deliverable_id
+GROUP BY 1,2;</code></pre><h4>Report SQL — HR: monthly hours by business unit at time of work (uses the SCD2 dimension)</h4>
+<p class="note">The December operational snapshot cannot answer this query — it stores only each
+consultant's <i>current</i> unit. The source side must replay all twelve monthly snapshots; the
+warehouse answers directly through the temporal join captured in
+<code>consultant_business_unit_at_work</code>.</p><pre class="code"><code>-- source: replay each monthly snapshot (loop months 1..12)   -- warehouse (MARTS)
+SELECT c.business_unit_id, h.year_month,                       SELECT CONSULTANT_BUSINESS_UNIT_AT_WORK,
+       ROUND(SUM(h.actual_hours),2)                                   TO_CHAR(WORK_MONTH_START,'YYYY-MM'),
+FROM consultant_deliverable_hours h                                  ROUND(SUM(ACTUAL_HOURS),2)
+JOIN consultant c ON c.consultant_id = h.consultant_id        FROM MARTS.FACT_CONSULTANT_HOURS_MONTHLY
+WHERE h.year_month = ?  -- month of this snapshot             GROUP BY 1,2;
+GROUP BY 1,2;</code></pre><h4>Report SQL — Finance: 2025 revenue by project (as of December)</h4><pre class="code"><code>-- source (SQLite): T&amp;M = hours x billing rate; FP = fixed price x weighted completion
+WITH tm AS (SELECT p.project_id, ROUND(SUM(h.actual_hours*b.rate),2)
+            FROM consultant_deliverable_hours h JOIN deliverable d USING (deliverable_id)
+            JOIN project p USING (project_id) JOIN consultant c USING (consultant_id)
+            JOIN billing_rate b ON b.project_id=p.project_id AND b.title_id=c.current_title_id
+            WHERE p.type='TIME_AND_MATERIALS' GROUP BY 1),
+     fp AS (SELECT p.project_id, ROUND(p.fixed_price_amount * (
+              SELECT SUM(dd.planned_hours*dd.pct_complete)/SUM(dd.planned_hours)
+              FROM deliverable dd WHERE dd.project_id=p.project_id),2)
+            FROM project p WHERE p.type='FIXED_PRICE')
+SELECT p.project_id, p.type, COALESCE(tm.tm_revenue,0)+COALESCE(fp.fp_revenue,0)
+FROM project p LEFT JOIN tm USING (project_id) LEFT JOIN fp USING (project_id);
+
+-- warehouse (MARTS)
+SELECT PROJECT_ID, CONTRACT_TYPE, ROUND(REVENUE_TO_DATE,2)
+FROM MARTS.FACT_PROJECT_FINANCIALS_MONTHLY WHERE SNAPSHOT_MONTH_KEY = 202512;</code></pre><h4>Final warehouse contents</h4><table class="tbl">
+<thead><tr><th>Marts table</th><th>Rows</th></tr></thead>
+<tbody>
+<tr><td>dim_consultant</td><td>51</td></tr>
+<tr><td>dim_project</td><td>71</td></tr>
+<tr><td>dim_deliverable</td><td>354</td></tr>
+<tr><td>dim_date</td><td>731</td></tr>
+<tr><td>dim_month</td><td>25</td></tr>
+<tr><td>dim_business_unit</td><td>5</td></tr>
+<tr><td>dim_title</td><td>6</td></tr>
+</tbody></table><div class="pb"></div><h2>3 · Slowly Changing Dimension Demonstration <span class="note">(extra credit)</span></h2><h3>3.1 dim_consultant design &amp; dbt code</h3>
+<p>Changes first observed in a monthly snapshot are <b>effective on the first day of that month</b>
+(<code>effective_date = DATE_TRUNC('month', extract_date)</code>). The snapshot uses the
+<b>check strategy</b> and tracks <code>business_unit_id</code> only, so an email change never creates
+a version; the dimension then broadcasts the current email to <b>all</b> versions of the consultant
+(Type 1 overwrite). This split is exactly the required policy:</p>
+<ul>
+<li><b>SCD Type 2 — business_unit_id:</b> previous version expired (effective_to = change date), new
+version inserted with a new surrogate key, exactly one row flagged current.</li>
+<li><b>SCD Type 1 — email:</b> updated in place across every version; no history preserved, no new version.</li>
+</ul><h4>Snapshot configuration (snap_consultant)</h4><pre class="code"><code>{% snapshot snap_consultant %}
+{{
+    config(
+        target_schema='snapshots',
+        unique_key='consultant_id',
+        strategy='check',
+        check_cols=['business_unit_id'],
+        updated_at='effective_date'
+    )
+}}
+
+-- SCD Type 2 on business_unit_id; email is intentionally NOT tracked
+-- (Type 1 overwrite handled downstream in dim_consultant).
+-- Changes first observed in a monthly snapshot are effective on the first
+-- day of that month (effective_date = DATE_TRUNC('month', extract_date)).
+select
+    consultant_id,
+    first_name,
+    last_name,
+    email,
+    contact,
+    business_unit_id,
+    current_title_id,
+    effective_date
+from {{ ref('stg_consultant') }}
+where extract_month = '{{ var("processing_month") }}'
+
+{% endsnapshot %}</code></pre><h4>Dimension model (dim_consultant) — Type 2 versions + Type 1 broadcast</h4><pre class="code"><code>-- dim_consultant: SCD Type 2 on business_unit_id, SCD Type 1 on email / names / contact.
+--
+-- Type 2: each snapshot version (dbt check strategy on business_unit_id) becomes
+--         one dimension row with its own surrogate key and effective window.
+-- Type 1: email, first_name, last_name, contact are taken from the consultant's
+--         LATEST snapshot record and broadcast to ALL versions, so history is
+--         never preserved for these attributes and no new version is created
+--         when only they change.
+with snapshot_rows as (
+    select * from {{ ref('snap_consultant') }}
+),
+latest_attributes as (
+    -- SCD Type 1 truth: the CURRENT source state, read from the freshest
+    -- monthly slice. (Snapshot rows only refresh non-tracked attributes when
+    -- a tracked attribute changes, so they cannot serve as Type 1 truth.)
+    select distinct consultant_id, first_name, last_name, email, contact, current_title_id
+    from {{ ref('stg_consultant') }}
+    where extract_month = '{{ var("processing_month") }}'
+),
+salary as (
+    select consultant_id, max(annual_salary) as annual_salary
+    from {{ ref('stg_consultant_title_history') }}
+    group by consultant_id
+)
+select
+    cast(s.dbt_scd_id as varchar)      as consultant_sk,
+    cast(s.consultant_id as integer)   as consultant_id,
+    a.first_name,
+    a.last_name,
+    a.email,
+    a.contact,
+    cast(a.current_title_id as integer) as current_title_id,
+    coalesce(sal.annual_salary, 0)     as annual_salary,
+    cast(s.business_unit_id as integer) as business_unit_id,
+    cast(s.dbt_valid_from as date)     as effective_from,
+    cast(s.dbt_valid_to as date)       as effective_to,
+    case when s.dbt_valid_to is null then 1 else 0 end as is_current
+from snapshot_rows s
+left join latest_attributes a on a.consultant_id = s.consultant_id
+left join salary sal on sal.consultant_id = s.consultant_id</code></pre><h3>3.2 SCD Type 2 — business unit change (Gary Fisher, id 23)</h3>
+<p>The consultant moves from Energy (1004) to Retail (1001); the change is first observed in the
+<b>June</b> snapshot → effective 2025-06-01. <i>Before</i> = dimension state after processing May;
+<i>after</i> = after processing June:</p><h4>dim_consultant — immediately BEFORE processing the June snapshot (after May)</h4><table class="tbl">
+<thead><tr><th>consultant_id</th><th>first_name</th><th>last_name</th><th>email</th><th>business_unit_id</th><th>effective_from</th><th>effective_to</th><th>is_current</th></tr></thead>
+<tbody>
+<tr><td>23</td><td>Gary</td><td>Fisher</td><td>gary.fisher@meridianadvisory.com</td><td>1004</td><td>2025-01-01</td><td></td><td>1</td></tr>
+<tr><td>24</td><td>Jessica</td><td>Pope</td><td>jessica.pope@meridianadvisory.com</td><td>1001</td><td>2025-01-01</td><td></td><td>1</td></tr>
+</tbody></table><h4>dim_consultant — immediately AFTER processing the June snapshot</h4><table class="tbl">
+<thead><tr><th>consultant_id</th><th>first_name</th><th>last_name</th><th>email</th><th>business_unit_id</th><th>effective_from</th><th>effective_to</th><th>is_current</th></tr></thead>
+<tbody>
+<tr><td>23</td><td>Gary</td><td>Fisher</td><td>gary.fisher@meridianadvisory.com</td><td>1004</td><td>2025-01-01</td><td>2025-06-01</td><td>0</td></tr>
+<tr><td>23</td><td>Gary</td><td>Fisher</td><td>gary.fisher@meridianadvisory.com</td><td>1001</td><td>2025-06-01</td><td></td><td>1</td></tr>
+<tr><td>24</td><td>Jessica</td><td>Pope</td><td>jessica.pope@meridianadvisory.com</td><td>1001</td><td>2025-01-01</td><td></td><td>1</td></tr>
+</tbody></table><ul>
+<li>The previous record (unit 1004) is <b>preserved and expired</b> (effective_to = 2025-06-01, is_current = 0).</li>
+<li>A <b>new record with a new surrogate key</b> covers unit 1004→1001 from 2025-06-01, is_current = 1.</li>
+<li>Subsequent snapshots (July–December) create <b>no further versions</b> — the September capture is identical.</li>
+<li>Exactly one dimension record is current for the consultant (validated by the dbt test
+<code>one_current_row_per_consultant</code> and the non-overlapping-window test; both PASS in every monthly build).</li>
+</ul><h3>3.3 SCD Type 1 — email change (Jessica Pope, id 24)</h3>
+<p>The email changes from jessica.pope@ to jessicajones@meridianadvisory.com, first observed in the
+<b>October</b> snapshot. <i>Before</i> = after processing September; <i>after</i> = after processing October:</p><h4>dim_consultant — immediately BEFORE processing the October snapshot (after September)</h4><table class="tbl">
+<thead><tr><th>consultant_id</th><th>first_name</th><th>last_name</th><th>email</th><th>business_unit_id</th><th>effective_from</th><th>effective_to</th><th>is_current</th></tr></thead>
+<tbody>
+<tr><td>23</td><td>Gary</td><td>Fisher</td><td>gary.fisher@meridianadvisory.com</td><td>1004</td><td>2025-01-01</td><td>2025-06-01</td><td>0</td></tr>
+<tr><td>23</td><td>Gary</td><td>Fisher</td><td>gary.fisher@meridianadvisory.com</td><td>1001</td><td>2025-06-01</td><td></td><td>1</td></tr>
+<tr><td>24</td><td>Jessica</td><td>Pope</td><td>jessica.pope@meridianadvisory.com</td><td>1001</td><td>2025-01-01</td><td></td><td>1</td></tr>
+</tbody></table><h4>dim_consultant — immediately AFTER processing the October snapshot</h4><table class="tbl">
+<thead><tr><th>consultant_id</th><th>first_name</th><th>last_name</th><th>email</th><th>business_unit_id</th><th>effective_from</th><th>effective_to</th><th>is_current</th></tr></thead>
+<tbody>
+<tr><td>23</td><td>Gary</td><td>Fisher</td><td>gary.fisher@meridianadvisory.com</td><td>1004</td><td>2025-01-01</td><td>2025-06-01</td><td>0</td></tr>
+<tr><td>23</td><td>Gary</td><td>Fisher</td><td>gary.fisher@meridianadvisory.com</td><td>1001</td><td>2025-06-01</td><td></td><td>1</td></tr>
+<tr><td>24</td><td>Jessica</td><td>Pope</td><td>jessicajones@meridianadvisory.com</td><td>1001</td><td>2025-01-01</td><td></td><td>1</td></tr>
+</tbody></table><ul>
+<li>The email is <b>updated without creating a new dimension version</b> — still exactly one row for
+consultant 24, same surrogate key, no effective-date change.</li>
+<li>No previous email is preserved (Type 1 semantics).</li>
+<li>The pipeline detected the change automatically by comparing successive monthly snapshots
+(the staging layer carries the fresh slice every month; the snapshot's check columns exclude email).</li>
+</ul><h3>3.4 Validation queries (both changes)</h3><pre class="code"><code>-- exactly one current row per consultant (0 rows returned = pass)
+SELECT consultant_id, SUM(is_current) FROM marts.dim_consultant
+GROUP BY 1 HAVING SUM(is_current) &lt;&gt; 1;
+
+-- non-overlapping [effective_from, effective_to) windows per consultant (0 rows = pass)
+SELECT consultant_id, effective_from, effective_to,
+       LEAD(effective_from) OVER (PARTITION BY consultant_id ORDER BY effective_from) AS next_from
+FROM marts.dim_consultant
+QUALIFY next_from IS NOT NULL AND (effective_to IS NULL OR effective_to &lt;&gt; next_from);
+
+-- the two demonstration consultants, full version history
+SELECT consultant_sk, consultant_id, email, business_unit_id,
+       effective_from, effective_to, is_current
+FROM marts.dim_consultant WHERE consultant_id IN (23, 24)
+ORDER BY consultant_id, effective_from;</code></pre><h3>3.5 Historical labor reporting with the Type 2 dimension</h3>
+<p>Monthly labor hours attributed to the consultant's business unit <b>at the time the work was
+performed</b> — Gary Fisher's hours switch from Energy to Retail in June, when the transfer took
+effect. The fact's consultant key is resolved by the temporal join, and the same numbers are
+reproduced by the HR validation report (§2.4), which replays the twelve source snapshots:</p><table class="tbl">
+<thead><tr><th>Work month</th><th>Business unit at work</th><th>Hours</th></tr></thead>
+<tbody>
+<tr><td>2025-02</td><td>1004</td><td>44.2</td></tr>
+<tr><td>2025-03</td><td>1004</td><td>145.9</td></tr>
+<tr><td>2025-04</td><td>1004</td><td>168.7</td></tr>
+<tr><td>2025-05</td><td>1004</td><td>182.8</td></tr>
+<tr><td>2025-06</td><td>1001</td><td>162.3</td></tr>
+<tr><td>2025-07</td><td>1001</td><td>184.9</td></tr>
+<tr><td>2025-08</td><td>1001</td><td>160.3</td></tr>
+<tr><td>2025-09</td><td>1001</td><td>157.5</td></tr>
+<tr><td>2025-10</td><td>1001</td><td>189.3</td></tr>
+<tr><td>2025-11</td><td>1001</td><td>155.2</td></tr>
+<tr><td>2025-12</td><td>1001</td><td>186.8</td></tr>
+</tbody></table><pre class="code"><code>SELECT f.work_month_start, f.consultant_business_unit_at_work AS business_unit_id,
+       SUM(f.actual_hours) AS hours
+FROM marts.fact_consultant_hours_monthly f
+WHERE f.consultant_id = 23          -- Gary Fisher
+GROUP BY 1, 2 ORDER BY 1;
+
+-- temporal join used to assign the dimension key (fact_consultant_hours_monthly)
+LEFT JOIN dim_consultant dc
+       ON dc.consultant_id = h.consultant_id
+      AND h.work_month_start &gt;= dc.effective_from
+      AND (dc.effective_to IS NULL OR h.work_month_start &lt; dc.effective_to)</code></pre><div class="pb"></div><h2>4 · Reproduction &amp; team contributions</h2>
+<h3>4.1 Reproduction</h3>
+<p>The full pipeline runs end-to-end from the Colab notebook <code>Deliverable3_Colab.ipynb</code>
+(link in the submission): install dbt, mount the twelve SQLite snapshots from Google Drive, enter
+Snowflake credentials (getpass), and the notebook loads RAW month by month, runs
+<code>dbt build</code> per month (FEB twice for repeatability), captures the SCD before/after
+evidence during the loop, and executes the three validation reports. The warehouse state used for
+this report's evidence tables: <b>Snowflake (CONSULTING_DW)</b>; dbt 1.12 / dbt-snowflake.</p>
+<h3>4.2 Team contributions</h3>
+<table class="tbl">
+<thead><tr><th style="width:22%">Member</th><th>Contribution</th></tr></thead>
+<tbody>
+<tr><td>Xicheng Lu</td><td>[to complete]</td></tr>
+<tr><td>Dingxin Tao</td><td>[to complete]</td></tr>
+<tr><td>Qinyi Wang</td><td>[to complete]</td></tr>
+<tr><td>Hanfei Hu</td><td>[to complete]</td></tr>
+</tbody></table></body></html>

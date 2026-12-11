@@ -1,0 +1,18 @@
+consulting_elt:
+  target: duckdb
+  outputs:
+    duckdb:
+      type: duckdb
+      path: "elt_local.duckdb"
+      schema: main
+      threads: 4
+    snowflake:
+      type: snowflake
+      account: "{{ env_var('SF_ACCOUNT') }}"
+      user: "{{ env_var('SF_USER') }}"
+      password: "{{ env_var('SF_PASSWORD') }}"
+      role: "{{ env_var('SF_ROLE', 'ACCOUNTADMIN') }}"
+      database: "{{ env_var('SF_DATABASE', 'CONSULTING_DW') }}"
+      warehouse: "{{ env_var('SF_WAREHOUSE', 'COMPUTE_WH') }}"
+      schema: PUBLIC
+      threads: 4

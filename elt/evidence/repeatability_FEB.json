@@ -1,0 +1,21 @@
+{
+  "before": {
+    "fact_deliverable_progress_monthly": 50,
+    "fact_expense": 2,
+    "fact_consultant_hours_monthly": 21,
+    "fact_workforce_monthly": 100,
+    "fact_project_financials_monthly": 10,
+    "fact_unit_monthly": 10
+  },
+  "after": {
+    "fact_deliverable_progress_monthly": 50,
+    "fact_expense": 2,
+    "fact_consultant_hours_monthly": 21,
+    "fact_workforce_monthly": 100,
+    "fact_project_financials_monthly": 10,
+    "fact_unit_monthly": 10
+  },
+  "dim_consultant_versions_before": 50,
+  "dim_consultant_versions_after": 50,
+  "unchanged": true
+}

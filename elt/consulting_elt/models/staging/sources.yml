@@ -1,0 +1,21 @@
+version: 2
+
+sources:
+  - name: raw_sources
+    schema: raw
+    description: >
+      Raw layer: full cumulative extracts of the consulting firm's operational
+      SQLite snapshots, stacked per month with extract_month / extract_date tags.
+    tables:
+      - name: business_unit
+      - name: title
+      - name: consultant
+      - name: consultant_title_history
+      - name: project
+      - name: deliverable
+      - name: deliverable_plan_hours
+      - name: billing_rate
+      - name: consultant_deliverable_hours
+      - name: expense
+      - name: client_review
+      - name: deliverable_qa_review

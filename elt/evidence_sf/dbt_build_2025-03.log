@@ -1,0 +1,127 @@
+21:41:46  Running with dbt=1.12.8
+21:41:49  Registered adapter: snowflake=1.12.6
+21:41:51  Unable to do partial parsing because config vars, config profile, or config target have changed
+21:41:54  [WARNING][MissingArgumentsPropertyInGenericTestDeprecation]: Deprecated
+functionality
+Found top-level arguments to test `accepted_values` defined on 'dim_consultant'
+in package 'consulting_elt' (models\marts\marts_schema.yml). Arguments to
+generic tests should be nested under the `arguments` property.
+21:41:56  Found 25 models, 3 snapshots, 22 data tests, 12 sources, 569 macros
+21:41:56  
+21:41:56  Concurrency: 4 threads (target='snowflake')
+21:41:56  
+21:42:03  1 of 50 START sql view model staging.stg_billing_rate .......................... [RUN]
+21:42:03  2 of 50 START sql view model staging.stg_business_unit ......................... [RUN]
+21:42:03  3 of 50 START sql view model staging.stg_client_review ......................... [RUN]
+21:42:03  4 of 50 START sql view model staging.stg_consultant ............................ [RUN]
+21:42:05  1 of 50 OK created sql view model staging.stg_billing_rate ..................... [SUCCESS 1 in 1.83s]
+21:42:05  4 of 50 OK created sql view model staging.stg_consultant ....................... [SUCCESS 1 in 1.83s]
+21:42:05  2 of 50 OK created sql view model staging.stg_business_unit .................... [SUCCESS 1 in 1.83s]
+21:42:05  3 of 50 OK created sql view model staging.stg_client_review .................... [SUCCESS 1 in 1.84s]
+21:42:05  5 of 50 START sql view model staging.stg_consultant_deliverable_hours .......... [RUN]
+21:42:05  6 of 50 START sql view model staging.stg_consultant_title_history .............. [RUN]
+21:42:05  7 of 50 START sql view model staging.stg_deliverable ........................... [RUN]
+21:42:05  8 of 50 START sql view model staging.stg_deliverable_plan_hours ................ [RUN]
+21:42:05  7 of 50 OK created sql view model staging.stg_deliverable ...................... [SUCCESS 1 in 0.59s]
+21:42:05  9 of 50 START sql view model staging.stg_deliverable_qa_review ................. [RUN]
+21:42:05  6 of 50 OK created sql view model staging.stg_consultant_title_history ......... [SUCCESS 1 in 0.72s]
+21:42:05  5 of 50 OK created sql view model staging.stg_consultant_deliverable_hours ..... [SUCCESS 1 in 0.73s]
+21:42:05  10 of 50 START sql view model staging.stg_expense .............................. [RUN]
+21:42:05  11 of 50 START sql view model staging.stg_project .............................. [RUN]
+21:42:06  8 of 50 OK created sql view model staging.stg_deliverable_plan_hours ........... [SUCCESS 1 in 0.76s]
+21:42:06  12 of 50 START sql view model staging.stg_title ................................ [RUN]
+21:42:06  9 of 50 OK created sql view model staging.stg_deliverable_qa_review ............ [SUCCESS 1 in 0.55s]
+21:42:06  13 of 50 START snapshot snapshots.snap_consultant .............................. [RUN]
+21:42:06  12 of 50 OK created sql view model staging.stg_title ........................... [SUCCESS 1 in 0.50s]
+21:42:06  11 of 50 OK created sql view model staging.stg_project ......................... [SUCCESS 1 in 0.55s]
+21:42:06  14 of 50 START sql table model marts.dim_business_unit ......................... [RUN]
+21:42:06  15 of 50 START snapshot snapshots.snap_deliverable ............................. [RUN]
+21:42:06  10 of 50 OK created sql view model staging.stg_expense ......................... [SUCCESS 1 in 0.65s]
+21:42:06  16 of 50 START sql table model marts.dim_date .................................. [RUN]
+21:42:07  14 of 50 OK created sql table model marts.dim_business_unit .................... [SUCCESS 5 in 1.15s]
+21:42:07  17 of 50 START sql table model marts.dim_title ................................. [RUN]
+21:42:08  16 of 50 OK created sql table model marts.dim_date ............................. [SUCCESS 731 in 1.38s]
+21:42:08  18 of 50 START snapshot snapshots.snap_project ................................. [RUN]
+21:42:08  17 of 50 OK created sql table model marts.dim_title ............................ [SUCCESS 6 in 1.01s]
+21:42:08  19 of 50 START sql table model marts.dim_month ................................. [RUN]
+21:42:09  19 of 50 OK created sql table model marts.dim_month ............................ [SUCCESS 25 in 1.17s]
+21:42:14  13 of 50 OK snapshotted snapshots.snap_consultant .............................. [SUCCESS 0 in 8.21s]
+21:42:14  20 of 50 START sql table model marts.dim_consultant ............................ [RUN]
+21:42:15  15 of 50 OK snapshotted snapshots.snap_deliverable ............................. [SUCCESS 17 in 8.95s]
+21:42:15  21 of 50 START sql table model marts.dim_deliverable ........................... [RUN]
+21:42:16  20 of 50 OK created sql table model marts.dim_consultant ....................... [SUCCESS 50 in 1.51s]
+21:42:16  22 of 50 START test accepted_values_dim_consultant_is_current__0__1 ............ [RUN]
+21:42:16  23 of 50 START test consultant_versions_non_overlapping ........................ [RUN]
+21:42:16  22 of 50 PASS accepted_values_dim_consultant_is_current__0__1 .................. [PASS in 0.57s]
+21:42:16  24 of 50 START test not_null_dim_consultant_consultant_id ...................... [RUN]
+21:42:16  21 of 50 OK created sql table model marts.dim_deliverable ...................... [SUCCESS 53 in 1.35s]
+21:42:16  25 of 50 START test not_null_dim_consultant_consultant_sk ...................... [RUN]
+21:42:16  23 of 50 PASS consultant_versions_non_overlapping .............................. [PASS in 0.75s]
+21:42:16  26 of 50 START test one_current_row_per_consultant ............................. [RUN]
+21:42:17  24 of 50 PASS not_null_dim_consultant_consultant_id ............................ [PASS in 0.41s]
+21:42:17  27 of 50 START test unique_dim_consultant_consultant_sk ........................ [RUN]
+21:42:17  18 of 50 OK snapshotted snapshots.snap_project ................................. [SUCCESS 3 in 9.32s]
+21:42:17  28 of 50 START test not_null_dim_deliverable_deliverable_sk .................... [RUN]
+21:42:17  25 of 50 PASS not_null_dim_consultant_consultant_sk ............................ [PASS in 0.55s]
+21:42:17  26 of 50 PASS one_current_row_per_consultant ................................... [PASS in 0.53s]
+21:42:17  29 of 50 START test unique_dim_deliverable_deliverable_sk ...................... [RUN]
+21:42:17  30 of 50 START sql table model marts.dim_project ............................... [RUN]
+21:42:17  27 of 50 PASS unique_dim_consultant_consultant_sk .............................. [PASS in 0.55s]
+21:42:17  31 of 50 START sql incremental model marts.fact_unit_monthly ................... [RUN]
+21:42:17  29 of 50 PASS unique_dim_deliverable_deliverable_sk ............................ [PASS in 0.54s]
+21:42:17  32 of 50 START sql incremental model marts.fact_workforce_monthly .............. [RUN]
+21:42:18  28 of 50 PASS not_null_dim_deliverable_deliverable_sk .......................... [PASS in 0.64s]
+21:42:20  30 of 50 OK created sql table model marts.dim_project .......................... [SUCCESS 13 in 1.39s]
+21:42:20  33 of 50 START test not_null_dim_project_project_sk ............................ [RUN]
+21:42:20  34 of 50 START test unique_dim_project_project_sk .............................. [RUN]
+21:42:20  33 of 50 PASS not_null_dim_project_project_sk .................................. [PASS in 0.69s]
+21:42:20  34 of 50 PASS unique_dim_project_project_sk .................................... [PASS in 0.69s]
+21:42:20  35 of 50 START sql incremental model marts.fact_consultant_hours_monthly ....... [RUN]
+21:42:20  36 of 50 START sql incremental model marts.fact_deliverable_progress_monthly ... [RUN]
+21:42:24  32 of 50 OK created sql incremental model marts.fact_workforce_monthly ......... [SUCCESS 50 in 6.54s]
+21:42:24  37 of 50 START sql incremental model marts.fact_expense ........................ [RUN]
+21:42:24  31 of 50 OK created sql incremental model marts.fact_unit_monthly .............. [SUCCESS 5 in 7.11s]
+21:42:24  38 of 50 START sql incremental model marts.fact_project_financials_monthly ..... [RUN]
+21:42:27  36 of 50 OK created sql incremental model marts.fact_deliverable_progress_monthly  [SUCCESS 35 in 6.16s]
+21:42:27  39 of 50 START test not_null_fact_workforce_monthly_consultant_month_key ....... [RUN]
+21:42:27  35 of 50 OK created sql incremental model marts.fact_consultant_hours_monthly .. [SUCCESS 46 in 6.28s]
+21:42:27  40 of 50 START test unique_fact_workforce_monthly_consultant_month_key ......... [RUN]
+21:42:27  39 of 50 PASS not_null_fact_workforce_monthly_consultant_month_key ............. [PASS in 0.66s]
+21:42:27  41 of 50 START test not_null_fact_unit_monthly_unit_month_key .................. [RUN]
+21:42:27  40 of 50 PASS unique_fact_workforce_monthly_consultant_month_key ............... [PASS in 0.61s]
+21:42:27  42 of 50 START test unique_fact_unit_monthly_unit_month_key .................... [RUN]
+21:42:28  41 of 50 PASS not_null_fact_unit_monthly_unit_month_key ........................ [PASS in 0.54s]
+21:42:28  43 of 50 START test not_null_fact_deliverable_progress_monthly_deliverable_month_key  [RUN]
+21:42:28  42 of 50 PASS unique_fact_unit_monthly_unit_month_key .......................... [PASS in 0.66s]
+21:42:28  44 of 50 START test unique_fact_deliverable_progress_monthly_deliverable_month_key  [RUN]
+21:42:29  43 of 50 PASS not_null_fact_deliverable_progress_monthly_deliverable_month_key . [PASS in 0.71s]
+21:42:29  45 of 50 START test not_null_fact_consultant_hours_monthly_consultant_deliverable_month_key  [RUN]
+21:42:29  44 of 50 PASS unique_fact_deliverable_progress_monthly_deliverable_month_key ... [PASS in 0.59s]
+21:42:29  46 of 50 START test unique_fact_consultant_hours_monthly_consultant_deliverable_month_key  [RUN]
+21:42:29  45 of 50 PASS not_null_fact_consultant_hours_monthly_consultant_deliverable_month_key  [PASS in 0.55s]
+21:42:29  46 of 50 PASS unique_fact_consultant_hours_monthly_consultant_deliverable_month_key  [PASS in 0.60s]
+21:42:30  37 of 50 OK created sql incremental model marts.fact_expense ................... [SUCCESS 7 in 6.09s]
+21:42:30  47 of 50 START test not_null_fact_expense_expense_id ........................... [RUN]
+21:42:30  48 of 50 START test unique_fact_expense_expense_id ............................. [RUN]
+21:42:31  38 of 50 OK created sql incremental model marts.fact_project_financials_monthly  [SUCCESS 7 in 6.33s]
+21:42:31  49 of 50 START test not_null_fact_project_financials_monthly_project_month_key . [RUN]
+21:42:31  50 of 50 START test unique_fact_project_financials_monthly_project_month_key ... [RUN]
+21:42:31  47 of 50 PASS not_null_fact_expense_expense_id ................................. [PASS in 0.61s]
+21:42:31  48 of 50 PASS unique_fact_expense_expense_id ................................... [PASS in 0.66s]
+21:42:31  49 of 50 PASS not_null_fact_project_financials_monthly_project_month_key ....... [PASS in 0.67s]
+21:42:31  50 of 50 PASS unique_fact_project_financials_monthly_project_month_key ......... [PASS in 0.73s]
+21:42:38  
+21:42:38  Finished running 6 incremental models, 3 snapshots, 7 table models, 22 data tests, 12 view models in 0 hours 0 minutes and 41.98 seconds (41.98s).
+21:42:38  
+21:42:38  Completed successfully
+21:42:38  
+21:42:38  Done. PASS=50 WARN=0 ERROR=0 SKIP=0 NO-OP=0 REUSED=0 TOTAL=50
+21:42:38  [WARNING][DeprecationsSummary]: Deprecated functionality
+Summary of encountered deprecations:
+- MissingArgumentsPropertyInGenericTestDeprecation: 1 occurrence
+To see all deprecation instances instead of just the first occurrence of each,
+run command again with the `--show-all-deprecations` flag. You may also need to
+run with `--no-partial-parse` as some deprecations are only encountered during
+parsing.
+D:\26fall homework\558\group work\3\elt\.venv\lib\site-packages\snowflake\connector\ocsp_asn1crypto.py:28: CryptographyDeprecationWarning: DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
+  from cryptography.hazmat.primitives.asymmetric.dsa import DSAPublicKey

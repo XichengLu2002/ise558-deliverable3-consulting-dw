@@ -1,0 +1,3 @@
+consultant_sk,consultant_id,first_name,last_name,email,business_unit_id,effective_from,effective_to,is_current
+8912efc6f4b451450960a7928acd17d4,23,Gary,Fisher,gary.fisher@meridianadvisory.com,1004,2025-01-01,,1
+64a1e5cb2feaffeb049335ec99213148,24,Jessica,Pope,jessica.pope@meridianadvisory.com,1001,2025-01-01,,1

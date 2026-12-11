@@ -1,0 +1,45 @@
+version: 2
+
+models:
+  - name: dim_consultant
+    columns:
+      - name: consultant_sk
+        tests: [unique, not_null]
+      - name: consultant_id
+        tests: [not_null]
+      - name: is_current
+        tests:
+          - accepted_values:
+              values: [0, 1]
+  - name: dim_project
+    columns:
+      - name: project_sk
+        tests: [unique, not_null]
+  - name: dim_deliverable
+    columns:
+      - name: deliverable_sk
+        tests: [unique, not_null]
+  - name: fact_deliverable_progress_monthly
+    columns:
+      - name: deliverable_month_key
+        tests: [unique, not_null]
+  - name: fact_expense
+    columns:
+      - name: expense_id
+        tests: [unique, not_null]
+  - name: fact_consultant_hours_monthly
+    columns:
+      - name: consultant_deliverable_month_key
+        tests: [unique, not_null]
+  - name: fact_workforce_monthly
+    columns:
+      - name: consultant_month_key
+        tests: [unique, not_null]
+  - name: fact_project_financials_monthly
+    columns:
+      - name: project_month_key
+        tests: [unique, not_null]
+  - name: fact_unit_monthly
+    columns:
+      - name: unit_month_key
+        tests: [unique, not_null]
