@@ -1,9 +1,21 @@
 """Validation (Snowflake target): one business report per DataMart computed
-(1) against the December operational SQLite snapshot / per-month snapshots and
-(2) against the Snowflake MARTS schema. Pass = zero mismatches (2dp).
+(1) against the operational SQLite snapshot(s) and
+(2) against the Snowflake MARTS tables.
+
+Each report validates the DataMart's OWN fact table:
+  Delivery -> FACT_DELIVERABLE_PROGRESS_MONTHLY (monthly hours per project)
+  HR       -> FACT_CONSULTANT_HOURS_MONTHLY     (unit-at-time-of-work via SCD2)
+  Finance  -> FACT_PROJECT_FINANCIALS_MONTHLY   (2025 revenue by project)
+
+Comparison: full-precision amounts, absolute tolerance 0.011 (one cent) to
+absorb floating-point accumulation-order noise between engines. Zero-hour
+groups on the warehouse side are excluded so both sides expose the same grain
+(groups that actually have labor / amounts).
+For each report, sample rows and grand totals are exported for the PDF.
 """
-import os
+import csv
 import sqlite3
+import os
 from pathlib import Path
 
 import loader_sf
@@ -14,8 +26,12 @@ EVID = Path(os.environ.get("ELT_EVID_DIR", str(ELT / "evidence_sf")))
 
 SRC = sqlite3.connect(f"file:{DATA / 'consulting_DEC.db'}?mode=ro", uri=True)
 con = loader_sf.connect()
+TOL = 0.011
 
 # --- report 1 (Delivery): monthly actual hours by project -------------------
+# source: hours entries joined to deliverables; warehouse: the Delivery fact's
+# actual_hours_in_month summed per project & reporting month (zero-hour
+# deliverable-months excluded so the grains align).
 SQL_SRC_1 = """
 select d.project_id, h.year_month, sum(h.actual_hours)
 from consultant_deliverable_hours h
@@ -23,8 +39,14 @@ join deliverable d on d.deliverable_id = h.deliverable_id
 group by 1, 2 order by 1, 2
 """
 SQL_DW_1 = """
-SELECT PROJECT_ID, TO_CHAR(WORK_MONTH_START, 'YYYY-MM'), SUM(ACTUAL_HOURS)
-FROM MARTS.FACT_CONSULTANT_HOURS_MONTHLY GROUP BY 1, 2 ORDER BY 1, 2
+SELECT PROJECT_ID,
+       SUBSTR(CAST(REPORTING_MONTH_KEY AS VARCHAR),1,4) || '-' ||
+       SUBSTR(CAST(REPORTING_MONTH_KEY AS VARCHAR),5,2) AS YEAR_MONTH,
+       SUM(ACTUAL_HOURS_IN_MONTH)
+FROM MARTS.FACT_DELIVERABLE_PROGRESS_MONTHLY
+GROUP BY 1, 2
+HAVING SUM(ACTUAL_HOURS_IN_MONTH) > 0
+ORDER BY 1, 2
 """
 
 # --- report 2 (HR): monthly hours by consultant's unit at time of work ------
@@ -36,7 +58,8 @@ where h.year_month = ?
 group by 1, 2
 """
 SQL_DW_2 = """
-SELECT CONSULTANT_BUSINESS_UNIT_AT_WORK, TO_CHAR(WORK_MONTH_START, 'YYYY-MM'),
+SELECT CONSULTANT_BUSINESS_UNIT_AT_WORK,
+       TO_CHAR(WORK_MONTH_START, 'YYYY-MM'),
        SUM(ACTUAL_HOURS)
 FROM MARTS.FACT_CONSULTANT_HOURS_MONTHLY GROUP BY 1, 2 ORDER BY 1, 2
 """
@@ -97,8 +120,7 @@ def source_report_2():
     return out
 
 
-def run(name, s, d):
-    TOL = 0.011  # one cent: absorbs float accumulation-order noise between engines
+def run(name, s, d, key_names, n_samples=6):
     s_map = {tuple(r[:-1]): float(r[-1]) for r in s}
     d_map = {tuple(r[:-1]): float(r[-1]) for r in d}
     missing = set(s_map) - set(d_map)
@@ -118,15 +140,33 @@ def run(name, s, d):
         f"side,rows\nsource,{len(s)}\nwarehouse,{len(d)}\n"
         f"mismatches,{len(missing) + len(extra) + len(diffs)}\n",
         encoding="utf-8")
+
+    # side-by-side samples + grand totals for the report
+    s_tot, d_tot = sum(s_map.values()), sum(d_map.values())
+    rows = [key_names + ["SQLite source", "Snowflake mart", "diff"]]
+    for k in sorted(set(s_map) | set(d_map))[:n_samples]:
+        sv, dv = s_map.get(k), d_map.get(k)
+        rows.append([*k,
+                     f"{sv:.2f}" if sv is not None else "",
+                     f"{dv:.2f}" if dv is not None else "",
+                     f"{sv - dv:.2f}" if (sv is not None and dv is not None) else "n/a"])
+    rows.append(["TOTAL", *[""] * (len(key_names) - 1),
+                 f"{s_tot:.2f}", f"{d_tot:.2f}", f"{s_tot - d_tot:.2f}"])
+    with open(EVID / f"validation_{name}_samples.csv", "w", newline="", encoding="utf-8") as fh:
+        csv.writer(fh).writerows(rows)
+    print(f"    totals: source={s_tot:.2f} warehouse={d_tot:.2f} diff={s_tot - d_tot:.2f}")
     return ok
 
 
 def main():
     EVID.mkdir(exist_ok=True)
     ok = True
-    ok &= run("delivery_monthly_hours_by_project", src_rows(SQL_SRC_1), dw(SQL_DW_1))
-    ok &= run("hr_monthly_hours_by_unit_at_work", source_report_2(), dw(SQL_DW_2))
-    ok &= run("finance_revenue_by_project", src_rows(SQL_SRC_3), dw(SQL_DW_3))
+    ok &= run("delivery_monthly_hours_by_project", src_rows(SQL_SRC_1), dw(SQL_DW_1),
+              ["project_id", "year_month"])
+    ok &= run("hr_monthly_hours_by_unit_at_work", source_report_2(), dw(SQL_DW_2),
+              ["business_unit_id", "year_month"])
+    ok &= run("finance_revenue_by_project", src_rows(SQL_SRC_3), dw(SQL_DW_3),
+              ["project_id", "contract_type"])
     SRC.close()
     con.close()
     print("\nALL VALIDATIONS PASS" if ok else "\nSOME VALIDATIONS FAILED")

@@ -63,7 +63,7 @@ def dbt_build(mon: str) -> str:
     return log
 
 
-def capture_evidence(mon: str, counts: list) -> None:
+def capture_evidence(mon: str) -> None:
     con = duckdb.connect(DUCK, read_only=True)
     code = month_code(mon)
     df = con.execute(
@@ -72,9 +72,13 @@ def capture_evidence(mon: str, counts: list) -> None:
         "from marts.dim_consultant where consultant_id in (23, 24) order by consultant_id, effective_from"
     ).fetchdf()
     df.to_csv(EVID / f"dim_consultant_after_{code}.csv", index=False)
+    con.close()
 
+
+def capture_fact_counts(mon: str, counts: list) -> None:
+    con = duckdb.connect(DUCK, read_only=True)
     for f in FACTS:
-        counts.append({"month_processed": code, "fact": f.split(".")[-1],
+        counts.append({"month_processed": month_code(mon), "fact": f.split(".")[-1],
                        "rows": con.execute(f"select count(*) from {f}").fetchone()[0]})
     con.close()
 
@@ -89,8 +93,9 @@ def main() -> None:
         print(f"    raw loaded: {sum(c.values())} rows across {len(c)} tables")
 
         dbt_build(mon)
+        capture_fact_counts(mon, counts)
         if mon in EVIDENCE_MONTHS or mon == "DEC":
-            capture_evidence(mon, counts)
+            capture_evidence(mon)
 
         # --- repeatability demonstration: process FEB a second time ---
         if mon == "FEB":

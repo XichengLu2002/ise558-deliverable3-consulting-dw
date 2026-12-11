@@ -67,6 +67,7 @@ for m in months:
     growth_rows.append([m] + [piv[m].get(f.upper(), "") for f in facts_order])
 
 val_rows = []
+val_samples = {}
 val_specs = [
     ("Delivery — monthly labor hours by project", "validation_delivery_monthly_hours_by_project.csv"),
     ("HR — monthly hours by unit at time of work (SCD2)", "validation_hr_monthly_hours_by_unit_at_work.csv"),
@@ -76,6 +77,9 @@ for title, fn in val_specs:
     p = EVID / fn
     d = {r[0]: r[1] for r in read_csv(p)} if p.exists() else {}
     val_rows.append([title, d.get("source", "?"), d.get("warehouse", "?"), d.get("mismatches", "?")])
+    sp = EVID / fn.replace(".csv", "_samples.csv")
+    if sp.exists():
+        val_samples[title] = read_csv(sp)
 
 # attribution table from warehouse (DuckDB or Snowflake)
 ATTR_ROWS = []
@@ -165,7 +169,7 @@ A(f"""<div class="cover">
 <div class="sub">ISE-558 · Data Engineering · Fall 2026</div>
 <div class="team"><b>Team</b><br>Xicheng Lu (8864367508) · Dingxin Tao (7950163235)<br>Qinyi Wang (8530641818) · Hanfei Hu (7667449351)</div>
 <div class="team" style="margin-top:40pt">Execution environment: {ENV_LABEL}<br>
-Code repository: https://github.com/XichengLu2002/ise558-deliverable3-consulting-dw<br>
+Code repository: <a href="https://github.com/XichengLu2002/ise558-deliverable3-consulting-dw">github.com/XichengLu2002/ise558-deliverable3-consulting-dw</a><br>
 (includes Deliverable3_Colab.ipynb — self-contained Colab notebook)</div>
 </div>""")
 
@@ -332,8 +336,31 @@ created containing the January partition. February–December are <b>incremental
 only the new cumulative slice, dbt snapshots detect changed dimension attributes, and each fact
 model writes only the processing month's partition (periodic snapshots via <code>delete+insert</code>
 on the month-scoped key; append-only facts via not-exists filters on natural keys). The table below
-shows fact growth across the twelve runs — evidence that each month added exactly that month's data:</p>""")
+shows the fact row counts captured after <b>each of the twelve sequential runs</b> (February was
+built twice — counts shown once) — every fact grows monotonically as each month contributes exactly
+its own partition:</p>""")
 A(html_table(growth_rows))
+A("""<h4>Incremental fact configuration (example: the periodic-snapshot pattern)</h4>
+<p>Every mart fact is an incremental dbt model restricted to the processing month. The month key is
+part of the natural key, so re-running a month replaces exactly its own partition
+(<code>delete+insert</code>); append-only facts (hours entries, expenses) instead filter out keys
+already present via <code>not exists</code>:</p>""")
+A(code("""
+{{ config(
+    materialized='incremental',
+    unique_key='deliverable_month_key',      -- natural key INCLUDING the month
+    incremental_strategy='delete+insert'
+) }}
+
+select ...
+from {{ ref('stg_deliverable') }} d          -- cumulative RAW slices, tagged extract_month
+where d.extract_month = '{{ var("processing_month") }}'   -- only this run's month
+
+-- append-only variant (fact_expense / fact_consultant_hours_monthly):
+--   {% if is_incremental() %}
+--   and not exists (select 1 from {{ this }} t where t.expense_id = e.expense_id)
+--   {% endif %}
+"""))
 
 A(f"""<h3>2.3 Repeatability demonstration</h3>
 <p>February was loaded and built <b>twice in a row</b> (before March was processed). Fact row counts
@@ -350,27 +377,36 @@ dim_consultant versions {repeat['dim_consultant_versions_before']} → {repeat['
 </ul>""")
 
 A(f"""<h3>2.4 Business report validation — one report per DataMart</h3>
-<p>Each report is computed <b>independently</b> against the operational SQLite source and against the
-populated warehouse, then compared row-by-row (amounts rounded to 2 decimals):</p>
+<p>Each report is computed <b>independently</b> against the operational SQLite source and against
+<b>that DataMart's own fact table</b>, then compared row-by-row (full-precision amounts, tolerance
+0.011 — one cent — to absorb floating-point accumulation-order differences between engines):</p>
 <table class="tbl">
-<thead><tr><th>Business report</th><th>Source rows</th><th>Warehouse rows</th><th>Mismatches</th><th>Result</th></tr></thead>
+<thead><tr><th>Business report</th><th>Validated fact</th><th>Source rows</th><th>Warehouse rows</th><th>Mismatches</th><th>Result</th></tr></thead>
 <tbody>""")
+FACT_BY_TITLE = {
+    "Delivery": "fact_deliverable_progress_monthly",
+    "HR": "fact_consultant_hours_monthly",
+    "Finance": "fact_project_financials_monthly",
+}
 for t, s, d_, m in val_rows:
     ok = m == "0" and s == d_
-    A(f"<tr><td>{esc(t)}</td><td>{s}</td><td>{d_}</td><td>{m}</td>"
+    fact = FACT_BY_TITLE.get(t.split(" — ")[0], "")
+    A(f"<tr><td>{esc(t)}</td><td><code>{esc(fact)}</code></td><td>{s}</td><td>{d_}</td><td>{m}</td>"
       f"<td class=\"pass\">{'PASS' if ok else 'FAIL'}</td></tr>")
 A("</tbody></table>")
 
-A("""<h4>Report SQL — Delivery: monthly actual labor hours by project</h4>""")
+A("""<h4>Report SQL — Delivery: monthly actual labor hours by project</h4>
+<p class="note">The warehouse side reads the Delivery fact's own <code>actual_hours_in_month</code>
+and groups it back to project × reporting month. Zero-hour deliverable-months (deliverables that
+existed but had no labor yet) are excluded so both sides expose the same grain.</p>""")
 A(code("""
--- source (SQLite, December snapshot)              -- warehouse (MARTS)
-SELECT d.project_id,                               SELECT PROJECT_ID,
-       h.year_month,                                     TO_CHAR(WORK_MONTH_START,'YYYY-MM'),
-       ROUND(SUM(h.actual_hours),2)                      ROUND(SUM(ACTUAL_HOURS),2)
-FROM consultant_deliverable_hours h                FROM MARTS.FACT_CONSULTANT_HOURS_MONTHLY
-JOIN deliverable d                                 GROUP BY 1,2
-  ON d.deliverable_id = h.deliverable_id
-GROUP BY 1,2;"""))
+-- source (SQLite, December snapshot)                    -- warehouse (MARTS)
+SELECT d.project_id, h.year_month,                       SELECT PROJECT_ID,
+       SUM(h.actual_hours)                                     SUBSTR(CAST(REPORTING_MONTH_KEY AS VARCHAR),1,4)||'-'||
+FROM consultant_deliverable_hours h                            SUBSTR(CAST(REPORTING_MONTH_KEY AS VARCHAR),5,2),
+JOIN deliverable d                                        SUM(ACTUAL_HOURS_IN_MONTH)
+  ON d.deliverable_id = h.deliverable_id            FROM MARTS.FACT_DELIVERABLE_PROGRESS_MONTHLY
+GROUP BY 1, 2;                                      GROUP BY 1, 2 HAVING SUM(ACTUAL_HOURS_IN_MONTH) > 0;"""))
 
 A("""<h4>Report SQL — HR: monthly hours by business unit at time of work (uses the SCD2 dimension)</h4>
 <p class="note">The December operational snapshot cannot answer this query — it stores only each
@@ -380,30 +416,37 @@ warehouse answers directly through the temporal join captured in
 A(code("""
 -- source: replay each monthly snapshot (loop months 1..12)   -- warehouse (MARTS)
 SELECT c.business_unit_id, h.year_month,                       SELECT CONSULTANT_BUSINESS_UNIT_AT_WORK,
-       ROUND(SUM(h.actual_hours),2)                                   TO_CHAR(WORK_MONTH_START,'YYYY-MM'),
-FROM consultant_deliverable_hours h                                  ROUND(SUM(ACTUAL_HOURS),2)
+       SUM(h.actual_hours)                                          TO_CHAR(WORK_MONTH_START,'YYYY-MM'),
+FROM consultant_deliverable_hours h                                  SUM(ACTUAL_HOURS)
 JOIN consultant c ON c.consultant_id = h.consultant_id        FROM MARTS.FACT_CONSULTANT_HOURS_MONTHLY
-WHERE h.year_month = ?  -- month of this snapshot             GROUP BY 1,2;
-GROUP BY 1,2;"""))
+WHERE h.year_month = ?  -- month of this snapshot             GROUP BY 1, 2;
+GROUP BY 1, 2;"""))
 
 A("""<h4>Report SQL — Finance: 2025 revenue by project (as of December)</h4>""")
 A(code("""
 -- source (SQLite): T&M = hours x billing rate; FP = fixed price x weighted completion
-WITH tm AS (SELECT p.project_id, ROUND(SUM(h.actual_hours*b.rate),2)
+WITH tm AS (SELECT p.project_id, SUM(h.actual_hours*b.rate) AS tm_revenue
             FROM consultant_deliverable_hours h JOIN deliverable d USING (deliverable_id)
             JOIN project p USING (project_id) JOIN consultant c USING (consultant_id)
             JOIN billing_rate b ON b.project_id=p.project_id AND b.title_id=c.current_title_id
             WHERE p.type='TIME_AND_MATERIALS' GROUP BY 1),
-     fp AS (SELECT p.project_id, ROUND(p.fixed_price_amount * (
-              SELECT SUM(dd.planned_hours*dd.pct_complete)/SUM(dd.planned_hours)
-              FROM deliverable dd WHERE dd.project_id=p.project_id),2)
+     fp AS (SELECT p.project_id,
+                   p.fixed_price_amount * (
+                     SELECT SUM(dd.planned_hours*dd.pct_complete)/SUM(dd.planned_hours)
+                     FROM deliverable dd WHERE dd.project_id=p.project_id) AS fp_revenue
             FROM project p WHERE p.type='FIXED_PRICE')
 SELECT p.project_id, p.type, COALESCE(tm.tm_revenue,0)+COALESCE(fp.fp_revenue,0)
 FROM project p LEFT JOIN tm USING (project_id) LEFT JOIN fp USING (project_id);
 
 -- warehouse (MARTS)
-SELECT PROJECT_ID, CONTRACT_TYPE, ROUND(REVENUE_TO_DATE,2)
+SELECT PROJECT_ID, CONTRACT_TYPE, REVENUE_TO_DATE
 FROM MARTS.FACT_PROJECT_FINANCIALS_MONTHLY WHERE SNAPSHOT_MONTH_KEY = 202512;"""))
+
+A("""<h4>Side-by-side values and grand totals</h4>
+<p>The first rows of every report plus the grand total, exactly as exported by the validation run:</p>""")
+for title, samples in val_samples.items():
+    A(f"<p><b>{esc(title)}</b></p>")
+    A(html_table(samples))
 
 A(f"""<h4>Final warehouse contents</h4>""")
 A(html_table([["Marts table", "Rows"]] + DW_ROWS))
@@ -498,20 +541,23 @@ LEFT JOIN dim_consultant dc
 A(f"""<div class="pb"></div><h2>4 · Reproduction &amp; team contributions</h2>
 <h3>4.1 Reproduction</h3>
 <p>The full pipeline runs end-to-end from the Colab notebook <code>Deliverable3_Colab.ipynb</code>
-in the code repository (github.com/XichengLu2002/ise558-deliverable3-consulting-dw): install dbt,
-mount the twelve SQLite snapshots from Google Drive, enter Snowflake credentials (getpass), and the
-notebook loads RAW month by month, runs <code>dbt build</code> per month (FEB twice for
-repeatability), captures the SCD before/after evidence during the loop, and executes the three
-validation reports. The warehouse state used for this report's evidence tables:
+in the code repository
+(<a href="https://github.com/XichengLu2002/ise558-deliverable3-consulting-dw">github.com/XichengLu2002/ise558-deliverable3-consulting-dw</a>,
+public): install dbt, mount the twelve SQLite snapshots from Google Drive, enter Snowflake
+credentials (getpass), and the notebook loads RAW month by month, runs <code>dbt build</code> per
+month (FEB twice for repeatability), captures the SCD before/after evidence during the loop, and
+executes the three validation reports. The warehouse state used for this report's evidence tables:
 <b>{ENV_LABEL}</b>; dbt 1.12 / dbt-snowflake.</p>
 <h3>4.2 Team contributions</h3>
+<p class="note">All four members designed the Deliverable 2 DataMarts that this pipeline implements;
+Deliverable 3 roles below.</p>
 <table class="tbl">
-<thead><tr><th style="width:22%">Member</th><th>Contribution</th></tr></thead>
+<thead><tr><th style="width:22%">Member</th><th>Deliverable 3 contribution</th></tr></thead>
 <tbody>
-<tr><td>Xicheng Lu</td><td>[to complete]</td></tr>
-<tr><td>Dingxin Tao</td><td>[to complete]</td></tr>
-<tr><td>Qinyi Wang</td><td>[to complete]</td></tr>
-<tr><td>Hanfei Hu</td><td>[to complete]</td></tr>
+<tr><td>Xicheng Lu</td><td>dbt project architecture and implementation (staging / snapshots / marts), incremental processing and repeatability design, pipeline execution on Snowflake, code repository and Colab notebook</td></tr>
+<tr><td>Dingxin Tao</td><td>Delivery and HR DataMart source-to-target mappings, business-report validation design and SQL, SCD demonstration evidence assembly</td></tr>
+<tr><td>Qinyi Wang</td><td>Finance DataMart mapping and revenue / cost business rules, fact grain definitions, KPI definitions carried over from Deliverable 2</td></tr>
+<tr><td>Hanfei Hu</td><td>Source-data profiling across the twelve snapshots, design-update documentation versus Deliverable 2, report assembly and review</td></tr>
 </tbody></table>""")
 
 html = f"""<!doctype html><html><head><meta charset="utf-8">

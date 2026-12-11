@@ -18,7 +18,9 @@ EVID = ELT / "evidence"
 TOL = 0.011
 
 # ---------------------------------------------------------------- report 1
-# Delivery DataMart: monthly actual labor hours by project (2025)
+# Delivery DataMart: monthly actual labor hours by project (2025), validated
+# against the Delivery fact's own ACTUAL_HOURS_IN_MONTH (zero-hour groups
+# excluded so both sides expose the same grain).
 SQL_SRC_1 = """
 select d.project_id, h.year_month, sum(h.actual_hours) as hours
 from consultant_deliverable_hours h
@@ -26,9 +28,14 @@ join deliverable d on d.deliverable_id = h.deliverable_id
 group by 1, 2 order by 1, 2
 """
 SQL_DW_1 = """
-select project_id, strftime(work_month_start, '%Y-%m') as year_month, sum(actual_hours) as hours
-from marts.fact_consultant_hours_monthly
-group by 1, 2 order by 1, 2
+select project_id,
+       substr(cast(reporting_month_key as varchar),1,4) || '-' ||
+       substr(cast(reporting_month_key as varchar),5,2) as year_month,
+       sum(actual_hours_in_month) as hours
+from marts.fact_deliverable_progress_monthly
+group by 1, 2
+having sum(actual_hours_in_month) > 0
+order by 1, 2
 """
 
 # ---------------------------------------------------------------- report 2

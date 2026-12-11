@@ -59,7 +59,7 @@ def q(con, sql):
     return rows
 
 
-def capture_evidence(con, mon: str, counts: list) -> None:
+def capture_evidence(con, mon: str) -> None:
     code = loader_sf.month_code(mon)
     rows = q(con, """
         SELECT CONSULTANT_ID, FIRST_NAME, LAST_NAME, EMAIL, BUSINESS_UNIT_ID,
@@ -73,6 +73,10 @@ def capture_evidence(con, mon: str, counts: list) -> None:
         w.writerow(["consultant_id", "first_name", "last_name", "email",
                     "business_unit_id", "effective_from", "effective_to", "is_current"])
         w.writerows(rows)
+
+
+def capture_fact_counts(con, mon: str, counts: list) -> None:
+    code = loader_sf.month_code(mon)
     for f in FACTS:
         counts.append({"month_processed": code, "fact": f,
                        "rows": q(con, f"SELECT COUNT(*) FROM MARTS.{f}")[0][0]})
@@ -94,8 +98,9 @@ def main() -> None:
         c = loader_sf.load_month(con, str(DATA / f"consulting_{mon}.db"), mon)
         print(f"    raw loaded: {sum(c.values())} rows across {len(c)} tables")
         dbt_build(mon)
+        capture_fact_counts(con, mon, counts)
         if mon in EVIDENCE_MONTHS or mon == "DEC":
-            capture_evidence(con, mon, counts)
+            capture_evidence(con, mon)
 
         if mon == "FEB":  # repeatability demonstration
             print("    [repeatability] re-loading and re-building FEB ...")
