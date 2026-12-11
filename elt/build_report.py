@@ -165,7 +165,8 @@ A(f"""<div class="cover">
 <div class="sub">ISE-558 · Data Engineering · Fall 2026</div>
 <div class="team"><b>Team</b><br>Xicheng Lu (8864367508) · Dingxin Tao (7950163235)<br>Qinyi Wang (8530641818) · Hanfei Hu (7667449351)</div>
 <div class="team" style="margin-top:40pt">Execution environment: {ENV_LABEL}<br>
-Colab notebook: <i>[Colab link — see submission]</i></div>
+Code repository: https://github.com/XichengLu2002/ise558-deliverable3-consulting-dw<br>
+(includes Deliverable3_Colab.ipynb — self-contained Colab notebook)</div>
 </div>""")
 
 # ------------------------------------------------------------------ TOC
@@ -497,11 +498,12 @@ LEFT JOIN dim_consultant dc
 A(f"""<div class="pb"></div><h2>4 · Reproduction &amp; team contributions</h2>
 <h3>4.1 Reproduction</h3>
 <p>The full pipeline runs end-to-end from the Colab notebook <code>Deliverable3_Colab.ipynb</code>
-(link in the submission): install dbt, mount the twelve SQLite snapshots from Google Drive, enter
-Snowflake credentials (getpass), and the notebook loads RAW month by month, runs
-<code>dbt build</code> per month (FEB twice for repeatability), captures the SCD before/after
-evidence during the loop, and executes the three validation reports. The warehouse state used for
-this report's evidence tables: <b>{ENV_LABEL}</b>; dbt 1.12 / dbt-snowflake.</p>
+in the code repository (github.com/XichengLu2002/ise558-deliverable3-consulting-dw): install dbt,
+mount the twelve SQLite snapshots from Google Drive, enter Snowflake credentials (getpass), and the
+notebook loads RAW month by month, runs <code>dbt build</code> per month (FEB twice for
+repeatability), captures the SCD before/after evidence during the loop, and executes the three
+validation reports. The warehouse state used for this report's evidence tables:
+<b>{ENV_LABEL}</b>; dbt 1.12 / dbt-snowflake.</p>
 <h3>4.2 Team contributions</h3>
 <table class="tbl">
 <thead><tr><th style="width:22%">Member</th><th>Contribution</th></tr></thead>
